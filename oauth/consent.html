@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NFC Ly Studio — Autorização</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #212124; color: #f5efe8; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  .card { background: #2b2b30; border: 1px solid #b57b43; border-radius: 16px; padding: 28px; width: min(92vw, 400px); }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #cfc6b8; font-size: 14px; line-height: 1.5; }
+  label { display: block; font-size: 13px; margin: 14px 0 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #555; background: #1b1b1e; color: #fff; }
+  button { width: 100%; padding: 12px; border-radius: 999px; border: 0; margin-top: 16px; font-size: 15px; cursor: pointer; }
+  .approve { background: #b57b43; color: #fff; }
+  .deny { background: transparent; color: #cfc6b8; border: 1px solid #555; }
+  .hidden { display: none; }
+  #status { font-size: 13px; color: #e8b4b4; min-height: 18px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>NFC Ly Studio</h1>
+  <p id="intro">Um aplicativo está pedindo autorização para acessar a NFC Ly Studio em seu nome.</p>
+  <div id="login">
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="username" />
+    <label for="password">Senha</label>
+    <input id="password" type="password" autocomplete="current-password" />
+    <button class="approve" id="signIn">Entrar</button>
+  </div>
+  <div id="consent" class="hidden">
+    <p id="details"></p>
+    <button class="approve" id="approve">Autorizar</button>
+    <button class="deny" id="deny">Negar</button>
+  </div>
+  <p id="status"></p>
+</div>
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = "https://ieroekzjzefxzjwxeyaq.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_349R-HuhlIbWZjT38XAfsg_uKZP5ScA";
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+const authorizationId = new URLSearchParams(location.search).get("authorization_id");
+const statusEl = document.getElementById("status");
+const loginEl = document.getElementById("login");
+const consentEl = document.getElementById("consent");
+
+function fail(msg) { statusEl.textContent = msg; }
+
+async function showConsent() {
+  if (!authorizationId) { fail("Link de autorização inválido."); return; }
+  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+  if (error) { fail("Não foi possível carregar a autorização: " + error.message); return; }
+  if (data.redirect_url) { location.href = data.redirect_url; return; }
+  const clientName = data.client?.name || data.client_name || "Um aplicativo";
+  const scopes = (data.scopes || []).join(", ");
+  document.getElementById("details").textContent =
+    `${clientName} quer acessar a NFC Ly Studio${scopes ? " (escopos: " + scopes + ")" : ""}.`;
+  loginEl.classList.add("hidden");
+  consentEl.classList.remove("hidden");
+}
+
+document.getElementById("signIn").addEventListener("click", async () => {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) { fail("Falha no login: " + error.message); return; }
+  showConsent();
+});
+
+document.getElementById("approve").addEventListener("click", async () => {
+  const { data, error } = await supabase.auth.oauth.approveAuthorization(authorizationId);
+  if (error) { fail("Erro ao autorizar: " + error.message); return; }
+  if (data?.redirect_url) location.href = data.redirect_url;
+});
+
+document.getElementById("deny").addEventListener("click", async () => {
+  const { data, error } = await supabase.auth.oauth.denyAuthorization(authorizationId);
+  if (error) { fail("Erro ao negar: " + error.message); return; }
+  if (data?.redirect_url) location.href = data.redirect_url;
+});
+
+const { data: { session } } = await supabase.auth.getSession();
+if (session) showConsent();
+</script>
+</body>
+</html>
